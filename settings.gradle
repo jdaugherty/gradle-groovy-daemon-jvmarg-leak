@@ -1,0 +1,2 @@
+rootProject.name = 'gradle-groovy-daemon-jvmarg-leak'
+include 'probe-transform', 'producer', 'consumer'

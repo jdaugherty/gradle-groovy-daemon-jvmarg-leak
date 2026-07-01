@@ -1,0 +1,51 @@
+plugins {
+    id 'base'   // gives the root project a `clean` task so build/probe.log is reset each run
+}
+
+// Root project: a verification task that compiles both subprojects and then asserts that each
+// project's compilation observed ITS OWN `repro.marker` system property (the one it supplied via
+// options.forkOptions.jvmArgumentProviders). If a reused compiler daemon leaked another project's
+// value, the task fails and prints the offending log lines.
+
+tasks.register('verifyNoLeak') {
+    group = 'verification'
+    description = 'Fails if a project compilation observed another project\'s jvmArgumentProviders system property.'
+
+    dependsOn ':producer:compileGroovy', ':consumer:compileGroovy'
+
+    def probeLog = layout.buildDirectory.file('probe.log')
+    doLast {
+        File log = probeLog.get().asFile
+        if (!log.exists()) {
+            throw new GradleException("Probe log not found at ${log} - did both compile tasks run?")
+        }
+
+        println "------------------------------ probe.log ------------------------------"
+        print log.text
+        println "-----------------------------------------------------------------------"
+
+        List<String> lines = log.readLines()
+        def problems = []
+
+        def producerLine = lines.find { it.contains('compiling=Producer.groovy') }
+        def consumerLine = lines.find { it.contains('compiling=Consumer.groovy') }
+
+        if (producerLine == null) problems << "no compilation recorded for Producer.groovy"
+        if (consumerLine == null) problems << "no compilation recorded for Consumer.groovy"
+
+        // :producer set repro.marker=producer and should observe it.
+        if (producerLine && !producerLine.contains('repro.marker=producer')) {
+            problems << "unexpected: :producer did not observe its own value -> ${producerLine}"
+        }
+        // :consumer set NO repro.marker, so a correctly-isolated compile observes repro.marker=null.
+        // Observing 'producer' proves the value leaked from :producer's reused compiler daemon.
+        if (consumerLine && !consumerLine.contains('repro.marker=null')) {
+            problems << "LEAK: :consumer never set repro.marker yet its compilation observed -> ${consumerLine}"
+        }
+
+        if (problems) {
+            throw new GradleException("jvmArgumentProviders leaked across a reused compiler daemon:\n  " + problems.join("\n  "))
+        }
+        println "OK: each project observed its own repro.marker (no daemon leak)."
+    }
+}

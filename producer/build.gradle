@@ -1,0 +1,27 @@
+import org.gradle.process.CommandLineArgumentProvider
+
+plugins {
+    id 'groovy'
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation "org.apache.groovy:groovy:4.0.28"
+    // Puts the global AST transform on this project's compile classpath so it runs during compilation.
+    implementation project(':probe-transform')
+}
+
+def probeLog = rootProject.layout.buildDirectory.file('probe.log').get().asFile.absolutePath
+
+tasks.withType(GroovyCompile).configureEach {
+    options.fork = true
+    // Supply per-project system properties to the forked Groovy compiler via a
+    // CommandLineArgumentProvider (the configuration-cache-safe pattern). This project uses
+    // repro.marker=producer. Both projects share the same probe.log path.
+    options.forkOptions.jvmArgumentProviders.add(({
+        ["-Drepro.marker=producer", "-Dprobe.log=${probeLog}".toString()]
+    } as CommandLineArgumentProvider))
+}

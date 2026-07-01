@@ -1,0 +1,33 @@
+import org.gradle.process.CommandLineArgumentProvider
+
+plugins {
+    id 'groovy'
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation "org.apache.groovy:groovy:4.0.28"
+    // Same compile classpath shape as :producer (groovy + probe-transform) so the two projects'
+    // forked Groovy compiler daemons are considered compatible and get reused for one another.
+    implementation project(':probe-transform')
+}
+
+def probeLog = rootProject.layout.buildDirectory.file('probe.log').get().asFile.absolutePath
+
+tasks.withType(GroovyCompile).configureEach {
+    options.fork = true
+    // IMPORTANT: :consumer does NOT set `repro.marker`. It only tells the probe where to log.
+    // A correctly-isolated compile would therefore observe repro.marker=null. Because the forked
+    // compiler daemon started for :producer (which DID set repro.marker=producer) is reused here,
+    // :consumer instead observes repro.marker=producer.
+    options.forkOptions.jvmArgumentProviders.add(({
+        ["-Dprobe.log=${probeLog}".toString()]
+    } as CommandLineArgumentProvider))
+
+    // Force :producer:compileGroovy to run first so it is the one that starts the shared compiler
+    // daemon. (Ordering only; NOT a dependency, so it does not change :consumer's compile classpath.)
+    mustRunAfter ':producer:compileGroovy'
+}
